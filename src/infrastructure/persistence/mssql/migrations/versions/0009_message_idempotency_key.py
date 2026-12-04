@@ -34,4 +34,3 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Remove idempotency_key column from messages table."""
     op.drop_column("messages", "idempotency_key")
-

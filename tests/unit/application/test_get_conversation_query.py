@@ -25,9 +25,7 @@ def test_get_conversation_returns_messages_and_turn_state() -> None:
         uow.commit()
 
     handler = GetConversationQueryHandler(unit_of_work=uow)
-    result = handler.handle(
-        GetConversationQuery(conversation_id=conv.id, tenant_id="corp-acme")
-    )
+    result = handler.handle(GetConversationQuery(conversation_id=conv.id, tenant_id="corp-acme"))
 
     assert result.conversation_id == conv.id
     assert result.title == "Cloud Budget Audit"
@@ -67,4 +65,3 @@ def test_get_conversation_raises_not_found_for_missing_or_other_tenant() -> None
 
     with pytest.raises(ConversationNotFoundError):
         handler.handle(GetConversationQuery(conversation_id=conv.id, tenant_id="other-tenant"))
-

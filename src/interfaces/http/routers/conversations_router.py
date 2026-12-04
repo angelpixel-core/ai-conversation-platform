@@ -188,12 +188,29 @@ async def _resolve_assistant_stream_fallback(
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
 
 
-def _register_conversation_routes(
+def _resolve_get_conversation_handler(
+    get_conversation_handler: GetConversationQueryHandler | None,
+    unit_of_work: UnitOfWorkPort | None,
+    create_conversation_handler: CreateConversationCommandHandler | None,
+) -> GetConversationQueryHandler:
+    if get_conversation_handler is not None:
+        return get_conversation_handler
+    if unit_of_work is not None:
+        return GetConversationQueryHandler(unit_of_work=unit_of_work)
+    if create_conversation_handler is not None:
+        fallback_uow = getattr(create_conversation_handler, "_unit_of_work", None)
+        if fallback_uow is not None:
+            return GetConversationQueryHandler(unit_of_work=fallback_uow)
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="GetConversationQueryHandler not configured.",
+    )
+
+
+def _register_create_conversation_route(
     router: APIRouter,
     create_conversation_handler: CreateConversationCommandHandler | None,
     idempotent_executor: IdempotentCommandExecutor | None,
-    get_conversation_handler: GetConversationQueryHandler | None = None,
-    unit_of_work: UnitOfWorkPort | None = None,
 ) -> None:
     @router.post(
         "/conversations",
@@ -259,6 +276,13 @@ def _register_conversation_routes(
 
         return await _execute()
 
+
+def _register_get_conversation_route(
+    router: APIRouter,
+    create_conversation_handler: CreateConversationCommandHandler | None,
+    get_conversation_handler: GetConversationQueryHandler | None = None,
+    unit_of_work: UnitOfWorkPort | None = None,
+) -> None:
     @router.get(
         "/conversations/{conversation_id}",
         response_model=ConversationHistoryResponse,
@@ -271,20 +295,9 @@ def _register_conversation_routes(
         conversation_id: UUID,
         x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-Id")] = None,
     ) -> ConversationHistoryResponse:
-        resolved_handler = get_conversation_handler
-        if resolved_handler is None and unit_of_work is not None:
-            resolved_handler = GetConversationQueryHandler(unit_of_work=unit_of_work)
-        if resolved_handler is None and create_conversation_handler is not None:
-            fallback_uow = getattr(create_conversation_handler, "_unit_of_work", None)
-            if fallback_uow is not None:
-                resolved_handler = GetConversationQueryHandler(unit_of_work=fallback_uow)
-
-        if resolved_handler is None:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="GetConversationQueryHandler not configured.",
-            )
-
+        resolved_handler = _resolve_get_conversation_handler(
+            get_conversation_handler, unit_of_work, create_conversation_handler
+        )
         tid = TenantId(x_tenant_id or "default-tenant")
         with tenant_context(tid):
             result = resolved_handler.handle(
@@ -311,6 +324,22 @@ def _register_conversation_routes(
                     for m in result.messages
                 ],
             )
+
+
+def _register_conversation_routes(
+    router: APIRouter,
+    create_conversation_handler: CreateConversationCommandHandler | None,
+    idempotent_executor: IdempotentCommandExecutor | None,
+    get_conversation_handler: GetConversationQueryHandler | None = None,
+    unit_of_work: UnitOfWorkPort | None = None,
+) -> None:
+    _register_create_conversation_route(router, create_conversation_handler, idempotent_executor)
+    _register_get_conversation_route(
+        router,
+        create_conversation_handler,
+        get_conversation_handler=get_conversation_handler,
+        unit_of_work=unit_of_work,
+    )
 
 
 def _register_message_routes(

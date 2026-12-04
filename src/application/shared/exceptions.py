@@ -28,7 +28,6 @@ class IdempotencyPayloadMismatchError(IdempotencyConflictError):
     pass
 
 
-
 class TenantAccessDeniedError(ApplicationError, PermissionError):
     """Raised when an operation is attempted across tenant boundaries without authorization."""
 
